@@ -9,7 +9,10 @@ function Row({ copy = false }: { copy?: boolean }) {
       className={`flex shrink-0 gap-4 pe-4 motion-reduce:grid motion-reduce:w-full motion-reduce:grid-cols-2 motion-reduce:lg:grid-cols-4 ${copy ? "motion-reduce:hidden" : ""}`}
     >
       {partners.map(({ name, logo }) => (
-        <li key={name} className="glass w-64 rounded-[2rem] p-3 motion-reduce:w-auto lg:w-80">
+        <li
+          key={name}
+          className="w-64 overflow-hidden rounded-2xl border-2 border-rose motion-reduce:w-auto lg:w-80"
+        >
           {/* Recadré sur le logo, sans déformation ni changement de couleur. */}
           <Image
             src={logo}
@@ -18,7 +21,7 @@ function Row({ copy = false }: { copy?: boolean }) {
             height={400}
             sizes="20rem"
             loading="eager"
-            className="aspect-8/5 rounded-[1.375rem] object-cover"
+            className="aspect-8/5 object-cover"
           />
         </li>
       ))}
