@@ -1,0 +1,34 @@
+/** Ce qui ne change pas d'une langue à l'autre. Les textes sont dans src/i18n. */
+export const salon = {
+  name: "Virginia",
+  photo: "/elegant-modern-beauty-salon-interior-soft-pink-lig.jpg",
+  /** Initiales des propriétaires, en lettres d'or. */
+  initials: { src: "/initiales-h-l.webp", alt: "H L" },
+  mapUrl: "https://www.google.com/maps?q=33.54236239282517,-7.6771295321911674&z=17",
+  phone: "+212 782-927017",
+  phoneHref: "tel:+212782927017",
+  instagram: "https://www.instagram.com/salonvirginia25",
+  instagramName: "@salonvirginia25",
+};
+
+/** Ancres du menu, dans l'ordre de la page. */
+export const navigation = ["services", "partenaires", "localisation", "contact"] as const;
+
+/**
+ * Étapes de la section 3D : `item` désigne le service dans la première liste (Coiffure & Cheveux).
+ * L'ordre suit celui des coiffures dans lib/three/hair.ts.
+ */
+export const hairSteps = [
+  { item: 1, still: "/coiffures/coupe-femme.webp" },
+  { item: 0, still: "/coiffures/brushing.webp" },
+  { item: 2, still: "/coiffures/coloration.webp" },
+  { item: 3, still: "/coiffures/lissage.webp" },
+  { item: 4, still: "/coiffures/proteine-capillaire.webp" },
+];
+
+export const partners = [
+  { name: "Schwarzkopf", logo: "/schwarzkopf-logo.jpg" },
+  { name: "L'Oréal Professionnel", logo: "/loreal-professionnel-logo.jpg" },
+  { name: "Kérastase", logo: "/kerastase-logo.jpg" },
+  { name: "Redken", logo: "/redken-logo.jpg" },
+];
