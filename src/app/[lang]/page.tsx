@@ -16,11 +16,11 @@ export default async function Home({ params }: PageProps<"/[lang]">) {
   const t = dictionaries[lang];
   return (
     <>
-      <Header lang={lang} t={t.header} book={t.actions.book} />
+      <Header lang={lang} t={t.header} />
       <main>
         <Hero t={t} />
         <About t={t.about} />
-        <HairJourney t={t.services.groups[0]} book={t.actions.book} />
+        <HairJourney t={t.services.groups[0]} />
         <Services t={t.services} />
         <Partners t={t.partners} />
         <Location lang={lang} t={t.location} />

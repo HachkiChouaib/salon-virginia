@@ -6,7 +6,7 @@ function Row({ copy = false }: { copy?: boolean }) {
   return (
     <ul
       aria-hidden={copy || undefined}
-      className={`flex shrink-0 gap-4 pr-4 motion-reduce:grid motion-reduce:w-full motion-reduce:grid-cols-2 motion-reduce:lg:grid-cols-4 ${copy ? "motion-reduce:hidden" : ""}`}
+      className={`flex shrink-0 gap-4 pe-4 motion-reduce:grid motion-reduce:w-full motion-reduce:grid-cols-2 motion-reduce:lg:grid-cols-4 ${copy ? "motion-reduce:hidden" : ""}`}
     >
       {partners.map(({ name, logo }) => (
         <li key={name} className="glass w-64 rounded-[2rem] p-3 motion-reduce:w-auto lg:w-80">
@@ -36,13 +36,13 @@ export function Partners({ t }: { t: Dictionary["partners"] }) {
         <h2 className="text-title">{t.title}</h2>
         <p className="mt-4 max-w-[30ch] text-lg leading-snug">{t.text}</p>
       </div>
-      {/* Deux séries par moitié : la bande reste pleine sur grand écran. Pause au survol, au toucher ou au focus. */}
+      {/* Deux séries par moitié : la bande reste pleine sur grand écran. Pause au survol, au toucher ou au focus.
+          En arabe elle part du bord droit et défile dans l'autre sens. */}
       <div
         tabIndex={0}
         role="group"
         aria-label={t.logos}
-        dir="ltr" // Le défilement est réglé de gauche à droite, même en arabe.
-        className="group mt-10 flex w-max animate-marquee hover:[animation-play-state:paused] focus:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:pl-4 lg:mt-14"
+        className="mt-10 flex w-max animate-marquee rtl:[--marquee-end:50%] hover:[animation-play-state:paused] focus:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:ps-4 lg:mt-14"
       >
         <Row />
         <Row copy />

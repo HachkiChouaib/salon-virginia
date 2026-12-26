@@ -33,7 +33,7 @@ export function Location({ lang, t }: { lang: Lang; t: Dictionary["location"] })
         loading="lazy"
         allowFullScreen
         referrerPolicy="no-referrer-when-downgrade"
-        className="h-88 w-full rounded-[2rem] border-8 border-white bg-rose-light shadow-[0_0_50px_10px_var(--color-rose-light)] lg:h-[32rem]"
+        className="h-88 w-full rounded-[2rem] border-8 border-surface bg-rose-light shadow-[0_0_50px_10px_var(--color-rose-light)] dark:brightness-75 lg:h-[32rem]"
       />
     </section>
   );

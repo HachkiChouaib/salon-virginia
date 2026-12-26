@@ -7,7 +7,7 @@ const layout = ["lg:col-span-5 lg:row-span-2", "lg:col-span-7", "lg:col-span-4",
 export function Services({ t }: { t: Dictionary["services"] }) {
   return (
     <section id="services" className="relative overflow-hidden bg-soft py-24 lg:py-36">
-      <HairStrands className="inset-x-0 top-48 h-[52rem] w-full lg:top-24 lg:h-[46rem]" />
+      <HairStrands className="inset-x-0 top-48 h-[52rem] w-full dark:opacity-40 lg:top-24 lg:h-[46rem]" />
       <div className="shell relative">
         <h2 className="text-title">{t.title}</h2>
         <div className="mt-10 grid gap-4 lg:mt-16 lg:grid-cols-12 lg:gap-5">

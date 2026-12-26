@@ -12,6 +12,8 @@ export const fr = {
     mainMenu: "Menu principal",
     mobileMenu: "Menu mobile",
     language: "Langue",
+    darkMode: "Mode sombre",
+    lightMode: "Mode clair",
     links: {
       services: "Services",
       partenaires: "Partenaires",

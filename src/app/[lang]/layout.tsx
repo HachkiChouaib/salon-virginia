@@ -3,6 +3,7 @@ import { El_Messiri, Montserrat, Playfair_Display, Tajawal } from "next/font/goo
 import { salon } from "@/data/salon";
 import { dictionaries } from "@/i18n";
 import { langs, languages, type Lang } from "@/i18n/languages";
+import { pageColors, themeScript } from "@/lib/theme";
 import "../globals.css";
 
 const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["latin"] });
@@ -44,7 +45,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
   };
 }
 
-export const viewport: Viewport = { themeColor: "#fef7f5", viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: pageColors.light, viewportFit: "cover" };
 
 export default async function RootLayout({ children, params }: LayoutProps<"/[lang]">) {
   const lang = (await params).lang as Lang;
@@ -54,8 +55,12 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
       dir={languages[lang].dir}
       data-scroll-behavior="smooth"
       className={`${fonts} antialiased`}
+      suppressHydrationWarning // La classe « dark » est posée avant React.
     >
-      <body>{children}</body>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {children}
+      </body>
     </html>
   );
 }

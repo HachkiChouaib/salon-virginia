@@ -1,20 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GlobeIcon } from "@/components/ui/icons";
+import { GlobeIcon, ThemeIcon } from "@/components/ui/icons";
 import { InstagramLink } from "@/components/ui/InstagramLink";
-import { LiquidButton } from "@/components/ui/LiquidButton";
 import { navigation, salon } from "@/data/salon";
 import type { Dictionary } from "@/i18n";
 import { langs, languages, type Lang } from "@/i18n/languages";
 import { drop } from "@/lib/drop";
+import { toggleTheme } from "@/lib/theme";
 
-type Props = { lang: Lang; t: Dictionary["header"]; book: string };
+type Props = { lang: Lang; t: Dictionary["header"] };
 
 const pill = "relative isolate min-h-11 items-center overflow-hidden rounded-full";
 const panelClass = "glass mt-2 rounded-[2rem] p-3 [--fill:0.8]";
 
-export function Header({ lang, t, book }: Props) {
+export function Header({ lang, t }: Props) {
   const header = useRef<HTMLElement>(null);
   const [panel, setPanel] = useState<"menu" | "languages" | null>(null);
   const toggle = (name: "menu" | "languages") => setPanel(panel === name ? null : name);
@@ -45,6 +45,14 @@ export function Header({ lang, t, book }: Props) {
     </li>
   ));
 
+  // Le style choisit le bon texte : le serveur ne connaît pas le mode de la visiteuse.
+  const themeName = (
+    <>
+      <span className="dark:hidden">{t.darkMode}</span>
+      <span className="hidden dark:inline">{t.lightMode}</span>
+    </>
+  );
+
   return (
     <header
       ref={header}
@@ -57,6 +65,15 @@ export function Header({ lang, t, book }: Props) {
         <nav aria-label={t.mainMenu} className="me-auto hidden lg:block">
           <ul className="flex">{links}</ul>
         </nav>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          onPointerDown={drop}
+          className={`${pill} hidden px-3 lg:flex`}
+        >
+          <ThemeIcon />
+          <span className="sr-only">{themeName}</span>
+        </button>
         <InstagramLink className="hidden lg:flex" />
         <button
           type="button"
@@ -70,9 +87,6 @@ export function Header({ lang, t, book }: Props) {
           <GlobeIcon />
           {lang.toUpperCase()}
         </button>
-        <div className="hidden lg:block">
-          <LiquidButton href="#contact">{book}</LiquidButton>
-        </div>
         <button
           type="button"
           aria-expanded={panel === "menu"}
@@ -92,6 +106,15 @@ export function Header({ lang, t, book }: Props) {
         hidden={panel !== "menu"}
         className={`${panelClass} text-lg lg:hidden`}
       >
+        <button
+          type="button"
+          onClick={toggleTheme}
+          onPointerDown={drop}
+          className={`${pill} flex min-h-12 w-full gap-3 px-5 font-medium`}
+        >
+          <ThemeIcon />
+          {themeName}
+        </button>
         <ul>{links}</ul>
         <InstagramLink className="ms-2 flex" />
       </nav>
@@ -114,7 +137,7 @@ export function Header({ lang, t, book }: Props) {
                   dir={dir}
                   aria-current={code === lang ? "page" : undefined}
                   onPointerDown={drop}
-                  className={`${pill} flex min-h-12 gap-3 px-2 text-lg aria-[current]:bg-white/60 aria-[current]:font-semibold`}
+                  className={`${pill} flex min-h-12 gap-3 px-2 text-lg aria-[current]:bg-surface/60 aria-[current]:font-semibold`}
                 >
                   <span
                     aria-hidden

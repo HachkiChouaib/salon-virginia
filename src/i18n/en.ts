@@ -13,6 +13,8 @@ export const en: Dictionary = {
     mainMenu: "Main menu",
     mobileMenu: "Mobile menu",
     language: "Language",
+    darkMode: "Dark mode",
+    lightMode: "Light mode",
     links: {
       services: "Services",
       partenaires: "Partners",

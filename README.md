@@ -10,6 +10,7 @@ Most visitors come from Instagram on their phone, so the site is made for mobile
 
 - 3D scene that follows the scroll, with hair that moves when the head turns
 - 4 languages: French, Arabic (right to left), English and Spanish
+- Light and dark mode, remembered for the next visit
 - Services, partner brands, map, opening hours and contact form
 - Buttons to call the salon or book in one tap
 - Works on phones, tablets and computers

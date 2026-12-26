@@ -13,6 +13,8 @@ export const ar: Dictionary = {
     mainMenu: "القائمة الرئيسية",
     mobileMenu: "قائمة الهاتف",
     language: "اللغة",
+    darkMode: "الوضع الداكن",
+    lightMode: "الوضع الفاتح",
     links: {
       services: "خدماتنا",
       partenaires: "شركاؤنا",

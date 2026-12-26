@@ -27,6 +27,24 @@ export function GlobeIcon({ className = "size-5" }: { className?: string }) {
   );
 }
 
+/** Lune en mode clair, soleil en mode sombre : l'une se couche pendant que l'autre se lève. */
+export function ThemeIcon({ className = "size-5" }: { className?: string }) {
+  const move =
+    "origin-center transition-transform duration-500 ease-out motion-reduce:transition-none";
+  return (
+    <svg {...line} className={className}>
+      <path
+        d="M20.6 14.3A8.9 8.9 0 1 1 9.7 3.4a7.1 7.1 0 0 0 10.9 10.9Z"
+        className={`${move} dark:scale-0 dark:rotate-90`}
+      />
+      <g className={`${move} scale-0 -rotate-90 dark:scale-100 dark:rotate-0`}>
+        <circle cx="12" cy="12" r="4.25" />
+        <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+      </g>
+    </svg>
+  );
+}
+
 export function InstagramIcon({ className = "size-5" }: { className?: string }) {
   return (
     <svg {...line} className={className}>

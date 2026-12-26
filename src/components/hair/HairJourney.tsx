@@ -6,7 +6,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { LiquidButton } from "@/components/ui/LiquidButton";
 import { hairSteps } from "@/data/salon";
 import type { Dictionary } from "@/i18n";
 import { CanvasBoundary } from "./CanvasBoundary";
@@ -20,10 +19,10 @@ function canRender3D() {
   return Boolean(document.createElement("canvas").getContext("webgl2"));
 }
 
-type Props = { t: Dictionary["services"]["groups"][number]; book: string };
+type Props = { t: Dictionary["services"]["groups"][number] };
 
 /** Section fixe pendant le scroll : la coiffure change à chaque étape. */
-export function HairJourney({ t, book }: Props) {
+export function HairJourney({ t }: Props) {
   const names = hairSteps.map(({ item }) => t.items[item]);
   const section = useRef<HTMLElement>(null);
   const stage = useRef(0);
@@ -121,16 +120,13 @@ export function HairJourney({ t, book }: Props) {
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex items-center gap-5 lg:mt-8">
-            <LiquidButton href="#contact">{book}</LiquidButton>
-            <span aria-hidden className="flex gap-1.5">
-              {names.map((name, i) => (
-                <span
-                  key={name}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${i === step ? "w-6 bg-ink" : "w-1.5 bg-rose"}`}
-                />
-              ))}
-            </span>
+          <div aria-hidden className="mt-4 flex gap-1.5 lg:mt-8">
+            {names.map((name, i) => (
+              <span
+                key={name}
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === step ? "w-6 bg-ink" : "w-1.5 bg-rose"}`}
+              />
+            ))}
           </div>
         </div>
       </div>
