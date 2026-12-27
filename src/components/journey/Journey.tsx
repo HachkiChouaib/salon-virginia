@@ -6,24 +6,31 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { hairSteps } from "@/data/salon";
+import { journeys } from "@/data/salon";
 import type { Dictionary } from "@/i18n";
 import { CanvasBoundary } from "./CanvasBoundary";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-const HairCanvas = dynamic(() => import("./HairCanvas"), { ssr: false });
+/** Une scène 3D par métier, téléchargée seulement quand sa section approche. */
+const scenes = {
+  hair: dynamic(() => import("../hair/HairCanvas"), { ssr: false }),
+  face: dynamic(() => import("../face/FaceCanvas"), { ssr: false }),
+  nails: dynamic(() => import("../nails/NailsCanvas"), { ssr: false }),
+};
 
 function canRender3D() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
   return Boolean(document.createElement("canvas").getContext("webgl2"));
 }
 
-type Props = { t: Dictionary["services"]["groups"][number] };
+type Props = { scene: keyof typeof scenes; t: Dictionary["services"]["groups"][number] };
 
-/** Section fixe pendant le scroll : la coiffure change à chaque étape. */
-export function HairJourney({ t }: Props) {
-  const names = hairSteps.map(({ item }) => t.items[item]);
+/** Section fixe pendant le scroll : le modèle 3D change à chaque étape. */
+export function Journey({ scene, t }: Props) {
+  const Scene = scenes[scene];
+  const steps = journeys[scene];
+  const names = steps.map(({ item }) => t.items[item]);
   const section = useRef<HTMLElement>(null);
   const stage = useRef(0);
   const [step, setStep] = useState(0);
@@ -41,20 +48,23 @@ export function HairJourney({ t }: Props) {
       },
       onUpdate: () => setStep(Math.round(stage.current)),
     });
-    // Chaque coiffure reste un moment avant de se transformer.
+    // Chaque étape reste un moment avant de se transformer.
     timeline.to({}, { duration: 0.5 });
-    for (let i = 1; i < hairSteps.length; i++)
+    for (let i = 1; i < steps.length; i++)
       timeline.to(stage, { current: i }).to({}, { duration: 0.6 });
   });
 
-  // La 3D se charge une fois la page affichée et la section proche, puis s'arrête hors écran.
+  // La 3D se charge une fois la page affichée et la section proche, s'arrête hors écran,
+  // et rend sa mémoire dès qu'on s'éloigne : une seule scène vit à la fois sur un téléphone.
   useEffect(() => {
     if (!section.current) return;
     const near = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setCanvas(canRender3D() ? "loading" : "off");
-        near.disconnect();
+        setCanvas((now) => {
+          if (now === "off") return now;
+          if (!entry.isIntersecting) return "waiting";
+          return now === "waiting" ? (canRender3D() ? "loading" : "off") : now;
+        });
       },
       { rootMargin: "100% 0px" },
     );
@@ -72,12 +82,12 @@ export function HairJourney({ t }: Props) {
   }, []);
 
   return (
-    <section ref={section} aria-label={t.title} className="relative h-[520svh]">
+    <section ref={section} aria-label={t.title} className="relative" style={{ height: `${steps.length * 104}svh` }}>
       <div className="sticky top-0 h-svh">
         <div aria-hidden className="absolute inset-x-0 top-0 h-lvh overflow-hidden">
           <div className="absolute bottom-[-6%] left-1/2 aspect-square w-[128%] -translate-x-1/2 rounded-full bg-radial from-rose-accent to-rose-light to-70% landscape:bottom-[-18%] landscape:left-[70%] landscape:h-[104%] landscape:w-auto rtl:landscape:left-[30%]" />
           {/* Image fixe en attendant la 3D ; toutes les images si la 3D est impossible ou non souhaitée. */}
-          {hairSteps.map(
+          {steps.map(
             ({ still }, i) =>
               canvas !== "ready" &&
               (i === step || canvas === "off") && (
@@ -88,14 +98,14 @@ export function HairJourney({ t }: Props) {
                   width={885}
                   height={1410}
                   sizes="(min-width: 1024px) 60vh, 100vw"
-                  className={`absolute bottom-0 left-1/2 max-h-[calc((100lvh-235px)*1.175)] w-full -translate-x-1/2 object-contain object-bottom transition-opacity duration-500 motion-reduce:transition-none landscape:left-[70%] landscape:h-full landscape:max-h-none landscape:w-auto rtl:landscape:left-[30%] ${i === step ? "" : "opacity-0"}`}
+                  className={`absolute bottom-0 left-1/2 max-h-[calc((100lvh-235px)*1.175)] w-full -translate-x-1/2 object-contain object-bottom transition-opacity duration-500 motion-reduce:transition-none landscape:left-[70%] landscape:h-full landscape:max-h-none landscape:w-auto landscape:mask-x-from-85% rtl:landscape:left-[30%] ${i === step ? "" : "opacity-0"}`}
                 />
               ),
           )}
           {(canvas === "loading" || canvas === "ready") && (
             <div className={`absolute inset-0 ${canvas === "ready" ? "" : "opacity-0"}`}>
               <CanvasBoundary onError={() => setCanvas("off")}>
-                <HairCanvas
+                <Scene
                   stage={stage}
                   active={onScreen || canvas === "loading"}
                   onReady={() => setCanvas("ready")}

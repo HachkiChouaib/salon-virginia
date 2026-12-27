@@ -1,11 +1,13 @@
 import {
   type Camera,
   DataTexture,
+  DoubleSide,
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
   type Matrix4,
   type Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   type MeshStandardMaterial,
   RepeatWrapping,
@@ -45,7 +47,7 @@ function poreTexture() {
  * La lumière traverse un peu la peau : la limite entre ombre et lumière est douce et rosée.
  * Un fin duvet éclaire les contours. Approche inspirée de Humanoit (Avetis Zakharyan, licence MIT).
  */
-const softLight = /* glsl */ `
+export const softLight = /* glsl */ `
   #include <lights_physical_pars_fragment>
   void RE_Direct_Skin(const in IncidentLight light, const in vec3 position, const in vec3 normal, const in vec3 viewDir, const in vec3 clearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflected) {
     vec3 before = reflected.directDiffuse;
@@ -125,9 +127,9 @@ function eyeMaterial(map: MeshStandardMaterial["map"], socket: Matrix4) {
           "#include <opaque_fragment>",
           /* glsl */ `
           vec3 mirror = reflect(-normalize(vViewPosition), normalize(vNormal));
-          vec2 pane = (mirror.xy - vec2(-0.3, 0.36)) / vec2(0.13, 0.17);
-          vec2 edge = smoothstep(1.0, 0.75, abs(pane)) * step(0.0, mirror.z);
-          outgoingLight += vec3(1.0, 0.98, 0.96) * edge.x * edge.y * 0.95;
+          float lamp = smoothstep(1.0, 0.55, length((mirror.xy - vec2(-0.3, 0.38)) / vec2(0.12, 0.15)));
+          float bounce = smoothstep(1.0, 0.0, length((mirror.xy - vec2(0.18, -0.5)) / vec2(0.34, 0.16)));
+          outgoingLight += vec3(1.0, 0.98, 0.96) * (lamp * 0.9 + bounce * 0.05) * step(0.0, mirror.z);
           #include <opaque_fragment>`,
         );
   };
@@ -138,15 +140,27 @@ const ahead = new Vector3();
 const at = new Vector3();
 const toCamera = new Vector3();
 
-/** Tête réaliste et cape de coiffeur. Fichier fabriqué par scripts/build-mannequin.mjs. */
+let file: ReturnType<GLTFLoader["loadAsync"]> | undefined;
+
+/**
+ * Tête réaliste et cape de coiffeur. Fichier fabriqué par scripts/build-mannequin.mjs.
+ * Chaque scène reçoit sa copie ; formes et images restent partagées.
+ */
 export async function loadMannequin() {
-  const { scene } = await new GLTFLoader().loadAsync("/mannequin.glb");
+  file ??= new GLTFLoader().loadAsync("/mannequin.glb");
+  const scene = (await file).scene.clone();
   const part = (name: string) => scene.getObjectByName(name) as Mesh;
 
   const skin = part("skin");
   skin.material = skinMaterial(skin.material as MeshStandardMaterial);
   const hairs = part("hairs");
-  (hairs.material as MeshStandardMaterial).roughness = 0.55;
+  // Cils dessinés sur une bande transparente, sans reflet : ils restent sombres et doux.
+  hairs.material = new MeshBasicMaterial({
+    map: (hairs.material as MeshStandardMaterial).map,
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+  });
 
   const cape = part("cape");
   cape.material = new MeshPhysicalMaterial({
@@ -168,6 +182,8 @@ export async function loadMannequin() {
 
   return {
     scene,
+    skin,
+    cape,
     /** Paupières : 0 ouvertes, 1 fermées. */
     blink(amount: number) {
       for (const mesh of [skin, hairs]) mesh.morphTargetInfluences![0] = amount;

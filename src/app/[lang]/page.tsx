@@ -1,4 +1,4 @@
-import { HairJourney } from "@/components/hair/HairJourney";
+import { Journey } from "@/components/journey/Journey";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { MobileBar } from "@/components/layout/MobileBar";
@@ -20,7 +20,9 @@ export default async function Home({ params }: PageProps<"/[lang]">) {
       <main>
         <Hero t={t} />
         <About t={t.about} />
-        <HairJourney t={t.services.groups[0]} />
+        <Journey scene="hair" t={t.services.groups[0]} />
+        <Journey scene="face" t={t.services.groups[1]} />
+        <Journey scene="nails" t={t.services.groups[3]} />
         <Services t={t.services} />
         <Partners t={t.partners} />
         <Location lang={lang} t={t.location} />

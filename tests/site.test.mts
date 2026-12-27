@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { hairSteps, partners, salon } from "../src/data/salon.ts";
+import { journeys, partners, salon } from "../src/data/salon.ts";
 import { ar } from "../src/i18n/ar.ts";
 import { en } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
@@ -17,14 +17,22 @@ test("contenu, logos et images sont au complet dans les quatre langues", () => {
   assert.equal(fr.services.groups.flatMap(({ items }) => items).length, 14);
   for (const t of [ar, en, es]) assert.deepEqual(shape(t), shape(fr));
 
-  const hair = fr.services.groups[0].items;
-  assert.equal(hairSteps.length, hairStyles.length);
-  assert.equal(new Set(hairSteps.map(({ item }) => hair[item])).size, hair.length);
+  assert.equal(journeys.hair.length, hairStyles.length);
+  // Chaque étape 3D montre un service différent, qui existe bien dans la liste.
+  for (const [steps, group] of [
+    [journeys.hair, 0],
+    [journeys.face, 1],
+    [journeys.nails, 3],
+  ] as const) {
+    const names = steps.map(({ item }) => fr.services.groups[group].items[item]);
+    assert.ok(names.every(Boolean));
+    assert.equal(new Set(names).size, steps.length);
+  }
   for (const file of [
     salon.photo,
     salon.initials.src,
     ...partners.map((p) => p.logo),
-    ...hairSteps.map((s) => s.still),
+    ...Object.values(journeys).flatMap((steps) => steps.map((s) => s.still)),
   ])
     assert.ok(existsSync(`public${file}`), file);
   assert.equal(salon.phoneHref, `tel:${salon.phone.replace(/[ -]/g, "")}`);
@@ -46,6 +54,23 @@ test("le formulaire envoie les bons champs et signale un refus", async (t) => {
 
   success = false;
   await assert.rejects(sendContact(fields));
+});
+
+/** Description JSON placée au début d'un fichier .glb. */
+function readModel(file: string) {
+  const data = readFileSync(file);
+  assert.equal(data.toString("ascii", 0, 4), "glTF");
+  return JSON.parse(data.toString("utf8", 20, 20 + data.readUInt32LE(12)));
+}
+
+test("les modèles 3D contiennent tout ce que les scènes utilisent", () => {
+  type Node = { name: string; extras?: { nails: { width: number }[] } };
+  const hand: Node[] = readModel("public/hand.glb").nodes;
+  assert.ok(hand.some(({ name }) => name === "hand"));
+  const nails = hand.find(({ name }) => name === "nails")?.extras?.nails ?? [];
+  assert.equal(nails.length, 5);
+  assert.ok(nails.every(({ width }) => width > 0));
+  assert.ok(readModel("public/mannequin.glb").meshes.length > 0);
 });
 
 test("les guides des cinq coiffures sont valides et restent hors de la tête", () => {

@@ -3,7 +3,8 @@ import { useRef } from "react";
 import { Color, type InstancedMesh, Object3D } from "three";
 import { stageMix, type StageRef } from "./stage";
 
-type Props = { stage: StageRef };
+/** Taille des gouttes à chaque étape. */
+type Props = { stage: StageRef; sizes: number[] };
 type Placement = { at: [number, number, number]; size: number; spin: number };
 
 /** Sur téléphone, les objets se rapprochent pour rester dans l'écran. */
@@ -56,14 +57,13 @@ const dropShader = {
 
 const dummy = new Object3D();
 
-export function Drops({ stage }: Props) {
+export function Drops({ stage, sizes }: Props) {
   const mesh = useRef<InstancedMesh>(null);
   const spread = useSpread();
 
   useFrame(({ clock }) => {
     if (!mesh.current) return;
-    // Les gouttes grossissent pour la coloration et le soin protéiné.
-    const swell = stageMix(stage.current, [0.8, 0.8, 1.15, 0.8, 1.45]);
+    const swell = stageMix(stage.current, sizes);
     drops.forEach(({ at, size, spin }, i) => {
       const time = clock.elapsedTime * 0.8 + spin * 1.7;
       const wobble = Math.sin(time * 2.1) * 0.06;

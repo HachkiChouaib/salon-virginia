@@ -23,15 +23,15 @@ export const GUIDES = {
 /** Part du guide posée sur le crâne ; le reste tombe librement. */
 export const SCALP = 0.36;
 /** `band` va du visage (0) à l'arrière de la tête (1) ; un peu avant 0, le duvet du front. */
-export const DOWN = -0.06;
+export const DOWN = -0.1;
 /** Grosses mèches de chaque côté, et petites mèches dans chacune. */
 export const LOCKS = 13;
 const TUFTS = 5;
 /** Limite entre les mèches qui passent devant l'épaule et celles du dos. */
 export const SPLIT = 5 / LOCKS;
-export const SEGMENTS = 32;
+export const SEGMENTS = 18;
 /** Cheveux dessinés au plus ; un téléphone en montre moins, un peu plus larges. */
-export const STRANDS = 15000;
+export const STRANDS = 20000;
 
 const SKULL = {
   center: new Vector3(0, 0.13, -0.08),
@@ -64,24 +64,24 @@ type HairStyle = {
   highlights: number;
 };
 
-/** Même ordre que `hairSteps` dans data/salon.ts. */
+/** Même ordre que `journeys.hair` dans data/salon.ts. */
 export const hairStyles: HairStyle[] = [
   // Coupe femme : long dégradé souple et frange rideau.
   {
     length: 2.05,
-    frontLength: -0.25,
-    thickness: 0.15,
-    volume: 0.1,
-    flick: 0.04,
-    curl: 0.045,
-    turns: 0.9,
-    clump: 0.38,
-    layers: 0.36,
-    uneven: 0.22,
-    frizz: 0.5,
-    fringe: 1,
-    colors: ["#2b1a14", "#4a2e23", "#7a5240"],
-    highlights: 0.14,
+    frontLength: -0.3,
+    thickness: 0.18,
+    volume: 0.17,
+    flick: -0.03,
+    curl: 0.085,
+    turns: 1.15,
+    clump: 0.42,
+    layers: 0.26,
+    uneven: 0.14,
+    frizz: 0.6,
+    fringe: 0.25,
+    colors: ["#2a1e19", "#47352b", "#70594a"],
+    highlights: 0.16,
   },
   // Brushing : racines hautes, gros volume et grandes boucles souples.
   {
@@ -92,12 +92,12 @@ export const hairStyles: HairStyle[] = [
     flick: -0.04,
     curl: 0.14,
     turns: 1.45,
-    clump: 0.72,
+    clump: 0.6,
     layers: 0.2,
     uneven: 0.16,
     frizz: 0.4,
     fringe: 0,
-    colors: ["#35211b", "#664238", "#946b5c"],
+    colors: ["#33251f", "#5f463a", "#8d7061"],
     highlights: 0.2,
   },
   // Coloration : racines brunes fondues vers un blond rosé, ondulations légères.
@@ -109,7 +109,7 @@ export const hairStyles: HairStyle[] = [
     flick: 0,
     curl: 0.07,
     turns: 2.1,
-    clump: 0.62,
+    clump: 0.52,
     layers: 0.18,
     uneven: 0.18,
     frizz: 0.5,
@@ -131,7 +131,7 @@ export const hairStyles: HairStyle[] = [
     uneven: 0.05,
     frizz: 0.12,
     fringe: 0,
-    colors: ["#1f1310", "#33201a", "#4a2f26"],
+    colors: ["#1f1714", "#31241e", "#46352c"],
     highlights: 0.08,
   },
   // Protéine capillaire : cheveux denses, boucles pleines et brillantes.
@@ -143,12 +143,12 @@ export const hairStyles: HairStyle[] = [
     flick: 0,
     curl: 0.1,
     turns: 2.7,
-    clump: 0.76,
+    clump: 0.62,
     layers: 0.14,
     uneven: 0.12,
     frizz: 0.3,
     fringe: 0,
-    colors: ["#2f1a16", "#5a352b", "#7f5547"],
+    colors: ["#2d1f1a", "#533a2f", "#785a4b"],
     highlights: 0.18,
   },
 ];
@@ -210,7 +210,7 @@ function scalpPoint(style: HairStyle, side: number, band: number, s: number, out
   const azimuth =
     degToRad(
       lerp(
-        lerp(64 - 20 * style.fringe, 190, inside ** 0.92) + (band - inside) * 90,
+        lerp(55 - 12 * style.fringe, 190, inside ** 0.88) + (band - inside) * 90,
         36 + band * 60,
         fringe,
       ),
@@ -230,7 +230,7 @@ function scalpPoint(style: HairStyle, side: number, band: number, s: number, out
     .addScaledVector(end, Math.sin(s * angle) / sin);
   // Près du visage, les cheveux partent sur le côté avant de descendre : le front est arrondi.
   const round =
-    0.13 * (1 - smoothstep(band, 0, 0.4)) * (1 - fringe * 0.6) * Math.sin(Math.PI * s) ** 1.5;
+    0.27 * (1 - smoothstep(band, 0, 0.45)) * (1 - fringe * 0.6) * Math.sin(Math.PI * s) ** 1.5;
   out.y += round;
   out.normalize();
   // Écart mesuré entre cet arrondi et le vrai crâne : les racines sortent juste de la peau.
@@ -333,10 +333,10 @@ function createStrands() {
   for (let i = 0; i < STRANDS; i++) {
     const right = i % 2;
     const side = right ? 1 : -1;
-    if (next() < 0.06) {
-      // Duvet au bord du front : court, fin, il rejoint vite les autres cheveux.
-      root.set([DOWN * next() ** 1.5, 0.05, 0.03, side], i * 4);
-      trait.set([SCALP * next() * 0.75, 0.2, next(), next()], i * 4);
+    if (next() < 0.16) {
+      // Lisière du front : des cheveux plantés un à un, clairsemés devant, qui partent vers l'arrière.
+      root.set([DOWN * next() ** 1.9 - 1e-4, 0.05, 0.05 + 0.13 * next(), side], i * 4);
+      trait.set([SCALP * next() ** 0.9 * 0.85, 0.2, next(), next()], i * 4);
       continue;
     }
     const band = next() ** 1.2;

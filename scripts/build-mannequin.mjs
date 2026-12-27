@@ -1,34 +1,53 @@
 /**
  * Fabrique public/mannequin.glb à partir du corps humain libre MakeHuman (licence CC0).
  *
- *   node scripts/build-mannequin.mjs <dossier contenant base.obj et les .target>
+ *   node scripts/build-mannequin.mjs <dossier MakeHuman> [fichier .glb à écrire] [taille de la peau]
  *
  * Sources : https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
  *           (3dobjs/base.obj et targets/**, voir SHAPE ci-dessous)
+ *           Peau photographiée : tex/young_lightskinned_female_diffuse2.png, du paquet
+ *           « makehuman_system_assets » (CC0) sur static.makehumancommunity.org
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
+import { sub, add, dot, cross, unit, lerp, mix, clamp, smooth, bell, random, noise, pores } from "./outils.mjs";
 
 const source = process.argv[2];
 if (!source) throw new Error("Indiquez le dossier des fichiers MakeHuman.");
+const output = process.argv[3] ?? "public/mannequin.glb";
 
 /** Morphologie : chaque forme déplace les points du corps de base. */
+const both = (name, weight) => ({ [`l-${name}`]: weight, [`r-${name}`]: weight });
 const SHAPE = {
-  "caucasian-female-young": 0.75,
-  "african-female-young": 0.25,
-  "head-oval": 0.55,
-  "l-eye-scale-incr": 0.5,
-  "r-eye-scale-incr": 0.5,
-  "l-eye-corner2-up": 0.35,
-  "r-eye-corner2-up": 0.35,
-  "nose-scale-horiz-decr": 0.35,
-  "nose-width3-decr": 0.3,
-  "nose-point-up": 0.3,
-  "mouth-upperlip-volume-incr": 0.35,
+  "caucasian-female-young": 0.8,
+  "african-female-young": 0.2,
+  "head-oval": 0.7,
+  "head-scale-horiz-decr": 0.5,
+  "head-fat-decr": 0.3,
+  ...both("cheek-volume-decr", 0.25),
+  ...both("cheek-bones-incr", 0.35),
+  "eyebrows-trans-backward": 0.5,
+  ...both("eye-scale-incr", 1.3),
+  ...both("eye-height2-incr", 0.65),
+  ...both("eye-corner2-up", 0.6),
+  "nose-scale-horiz-decr": 0.6,
+  "nose-width3-decr": 0.4,
+  "nose-flaring-decr": 0.35,
+  "nose-point-width-decr": 0.25,
+  "nose-scale-vert-decr": 0.35,
+  "nose-point-up": 0.35,
+  "mouth-upperlip-volume-incr": 0.3,
+  "mouth-upperlip-height-incr": 0.2,
   "mouth-lowerlip-volume-incr": 0.3,
-  "mouth-corner-puller": 0.5, // Léger sourire.
-  "mouth-cupidsbow-incr": 0.3,
-  "chin-width-decr": 0.45,
+  "mouth-corner-puller": 0.45, // Léger sourire.
+  "mouth-cupidsbow-incr": 0.4,
+  "mouth-trans-up": 0.25,
+  "chin-width-decr": 0.85,
+  "chin-bones-decr": 0.95,
+  "chin-triangle": 0.4,
+  "chin-height-decr": 0.3,
+  "chin-jaw-drop-decr": 0.7,
+  "neck-scale-horiz-decr": 0.5,
 };
 const BLINK = { "eye-left-closure": 1, "eye-right-closure": 1 };
 
@@ -37,69 +56,6 @@ const SCALE = 1.05;
 const OFFSET = [0, -7.35, -0.57];
 /** Le buste s'arrête sous le bas du cadre. */
 const BOTTOM = -3.45;
-
-// ---------------------------------------------------------------- outils
-
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const unit = (a) => {
-  const l = Math.hypot(...a) || 1;
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
-const lerp = (a, b, t) => a + (b - a) * t;
-const mix = (a, b, t) => a.map((x, i) => lerp(x, b[i], t));
-const clamp = (x, lo = 0, hi = 1) => Math.min(Math.max(x, lo), hi);
-const smooth = (x, a, b) => {
-  const t = clamp((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
-const bell = (d, size) => Math.exp(-((d / size) ** 2));
-const random = (seed) => () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-const hash = (x, y, z) => {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const fade = (d) => d * d * (3 - 2 * d);
-/** Bruit doux en 3D, entre 0 et 1. */
-const noise = ([px, py, pz], f) => {
-  const [x, y, z] = [px * f, py * f, pz * f];
-  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
-  const [u, v, w] = [fade(x - i), fade(y - j), fade(z - k)];
-  let sum = 0;
-  for (let c = 0; c < 8; c++) {
-    const [a, b, d] = [c & 1, (c >> 1) & 1, c >> 2];
-    sum += (a ? u : 1 - u) * (b ? v : 1 - v) * (d ? w : 1 - w) * hash(i + a, j + b, k + d);
-  }
-  return sum;
-};
-/** Pores : distance au point le plus proche d'une grille irrégulière. */
-const pores = ([px, py, pz], f) => {
-  const [x, y, z] = [px * f, py * f, pz * f];
-  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
-  let best = 81;
-  for (let a = i - 1; a < i + 2; a++)
-    for (let b = j - 1; b < j + 2; b++)
-      for (let c = k - 1; c < k + 2; c++) {
-        const dx = a + hash(a, b, c) - x;
-        if (dx * dx >= best) continue;
-        const dy = b + hash(a + 31, b, c) - y;
-        const dz = c + hash(a + 62, b, c) - z;
-        best = Math.min(best, dx * dx + dy * dy + dz * dz);
-      }
-  return Math.sqrt(best);
-};
 
 // ---------------------------------------------------------------- lecture du corps
 
@@ -262,14 +218,19 @@ const eyes = ["l", "r"].map((side) => {
 
 const index = new Map();
 const points = [];
+/** Chaque face garde ses coordonnées dans la photo de peau, coin par coin. */
+const withPhoto = (quad, photo) => Object.assign(quad, { photo });
 let quads = body.map((f) =>
-  f.map(([v]) => {
-    if (!index.has(v)) {
-      index.set(v, points.length);
-      points.push({ p: place[v], b: blinkOf(v), lip: lipRing.get(v) ?? 12 });
-    }
-    return index.get(v);
-  }),
+  withPhoto(
+    f.map(([v]) => {
+      if (!index.has(v)) {
+        index.set(v, points.length);
+        points.push({ p: place[v], b: blinkOf(v), lip: lipRing.get(v) ?? 12 });
+      }
+      return index.get(v);
+    }),
+    f.map(([, t]) => uvs[t]),
+  ),
 );
 const average = (list) => ({
   p: list.reduce((s, x) => add(s, x.p, 1 / list.length), [0, 0, 0]),
@@ -312,12 +273,19 @@ function subdivide() {
   });
   moved.forEach((v, i) => (points[i] = v));
   quads = quads.flatMap((q, f) =>
-    q.map((v, k) => [
-      v,
-      edges.get(key(v, q[(k + 1) % 4])).id,
-      faceOf[f],
-      edges.get(key(q[(k + 3) % 4], v)).id,
-    ]),
+    q.map((v, k) => {
+      const [here, next, , last] = [0, 1, 2, 3].map((i) => q.photo[(k + i) % 4]);
+      const middle = [0, 1].map((c) => q.photo.reduce((sum, uv) => sum + uv[c] / 4, 0));
+      return withPhoto(
+        [
+          v,
+          edges.get(key(v, q[(k + 1) % 4])).id,
+          faceOf[f],
+          edges.get(key(q[(k + 3) % 4], v)).id,
+        ],
+        [here, mix(here, next, 0.5), middle, mix(here, last, 0.5)],
+      );
+    }),
   );
 }
 subdivide();
@@ -544,10 +512,13 @@ const lipFront = Math.max(...points.filter((v) => v.lip < 6).map((v) => v.p[2]))
 quads = quads.filter((q) => q.some((v) => isVisible(points[v])));
 const visible = [];
 quads = quads.map((q) =>
-  q.map((v) => {
-    if (!kept.has(v)) kept.set(v, visible.push(points[v]) - 1);
-    return kept.get(v);
-  }),
+  withPhoto(
+    q.map((v) => {
+      if (!kept.has(v)) kept.set(v, visible.push(points[v]) - 1);
+      return kept.get(v);
+    }),
+    q.photo,
+  ),
 );
 points.splice(0, points.length, ...visible);
 
@@ -593,130 +564,164 @@ quads = quads.map((q) => {
   const wide =
     Math.max(...q.map((v) => points[v].u)) - Math.min(...q.map((v) => points[v].u)) > 0.5;
   if (!wide) return q;
-  return q.map((v) => {
-    if (points[v].u > 0.5) return v;
-    if (!twins.has(v)) twins.set(v, points.push({ ...points[v], u: points[v].u + 1 }) - 1);
-    return twins.get(v);
-  });
+  return withPhoto(
+    q.map((v) => {
+      if (points[v].u > 0.5) return v;
+      if (!twins.has(v)) twins.set(v, points.push({ ...points[v], u: points[v].u + 1 }) - 1);
+      return twins.get(v);
+    }),
+    q.photo,
+  );
 });
 
 // ---------------------------------------------------------------- peinture de la peau
 
-const SIZE = 1024;
+const SIZE = Number(process.argv[4] ?? 2048);
+const PHOTO = `${source}/tex/young_lightskinned_female_diffuse2.png`;
+const readPhoto = async (blur) => {
+  const image = sharp(PHOTO).removeAlpha();
+  return (blur ? image.blur(blur) : image).raw().toBuffer({ resolveWithObject: true });
+};
+const [photo, soft] = await Promise.all([readPhoto(0), readPhoto(5)]);
+/** Couleur de la photo entre quatre pixels. */
+function look({ data, info }, [u, v]) {
+  const [x, y] = [u * info.width - 0.5, (1 - v) * info.height - 0.5];
+  const [i, j] = [Math.floor(x), Math.floor(y)];
+  const at = (a, b) => {
+    const k = (clamp(b, 0, info.height - 1) * info.width + clamp(a, 0, info.width - 1)) * 3;
+    return [data[k], data[k + 1], data[k + 2]];
+  };
+  return mix(mix(at(i, j), at(i + 1, j), x - i), mix(at(i, j + 1), at(i + 1, j + 1), x - i), y - j);
+}
 const [leftEye, rightEye] = eyes;
-const lipPoints = points.filter((v) => v.lip < 6);
-const mouth = average(lipPoints).p;
 const nose = points.reduce((a, b) => (b.p[1] > -1 && b.p[2] > a.p[2] ? b : a)).p;
 const innerCorner = [...upperLid, ...lowerLid].reduce(
   (a, b) => (b[0] > 0 && b[0] < a[0] ? b : a),
   [9, 0, 0],
 );
-const distanceTo = (line, p) => Math.min(...line.map((q) => Math.hypot(...sub(q, p))));
+function distanceTo(line, [x, y, z]) {
+  let best = Infinity;
+  for (const q of line) best = Math.min(best, (q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2);
+  return Math.sqrt(best);
+}
 
 /** Hauteur du sourcil au-dessus de l'œil, du nez (0) à la tempe (1). */
 const browArch = (t) =>
-  0.212 + 0.046 * Math.sin(Math.PI * clamp(t * 0.78)) - 0.045 * smooth(t, 0.62, 1);
+  0.212 + 0.05 * Math.sin(Math.PI * clamp(t * 0.76)) - 0.06 * smooth(t, 0.66, 1);
 
 /** Au-delà de la première mèche, la peau devient cuir chevelu : racines foncées, sauf la raie. */
 function scalp(p) {
   const d = unit([p[0] - 0.1, p[1] - 0.13, p[2] + 0.08]);
-  const [tilt, azimuth] = [0.87, 1.1];
+  const [tilt, azimuth] = [0.87, 0.95];
   const from = [0, Math.cos(tilt), Math.sin(tilt)];
   const to = [Math.sin(azimuth) * Math.sign(d[0] || 1), -0.14, Math.cos(azimuth)];
   const edge = unit(cross(from, to)).map((x) => x * Math.sign(d[0] || 1));
-  const behind = dot(d, edge);
-  return smooth(behind, 0.0, 0.1) * smooth(p[1], -0.95, -0.6);
+  // Lisière arrondie : plus haute au milieu de l'arc, comme les guides de hair.ts.
+  const along = Math.acos(clamp(dot(d, from))) / Math.acos(clamp(dot(unit(to), from)));
+  const behind = dot(d, edge) - 0.15 * Math.sin(Math.PI * clamp(along)) ** 1.5;
+  return smooth(behind, -0.02, 0.16) * smooth(p[1], -0.95, -0.6);
 }
 
 /** Grains de beauté : position sur le visage et taille. */
-const MOLES = [
-  [0.4, -0.5, 0.0062],
-  [-0.5, -0.24, 0.0045],
-];
+const MOLES = [[0.36, -0.42, 0.005]];
 
-function skin({ p, lip }) {
+/** Teinte de la photo, un peu plus dorée et moins rose que l'original. */
+const GRADE = [0.86, 0.85, 0.83];
+
+function skin({ p, lip, photo: uv }) {
   const side = Math.abs(p[0]);
   const eye = p[0] > 0 ? leftEye.center : rightEye.center;
   const front = smooth(p[2], 0.1, 0.6);
-  const large = noise(p, 2.2) - 0.5;
   const medium = noise(add(p, [7, 3, 1]), 9) - 0.5;
   const fine = noise(add(p, [1, 9, 4]), 42) - 0.5;
   const pore = front ? 1 - smooth(pores(p, 40), 0.1, 0.4) : 0;
 
-  let color = [206, 167, 148];
+  const real = look(photo, uv);
+  const blurred = look(soft, uv);
+  // Au bord du nez, la photo est étirée : on n'y garde que la couleur.
+  const crisp = 1 - bell(Math.hypot((side - 0.14) * 1.3, p[1] + 0.16), 0.17);
+  const sum = (rgb) => rgb[0] + rgb[1] + rgb[2];
+  const detail = (crisp * (sum(real) - sum(blurred))) / 765;
+  let color = real.map((x, k) => lerp(blurred[k], x + (x - blurred[k]) * 0.75, crisp) * GRADE[k]);
+  // Teint unifié, comme après un fond de teint léger : la photo garde ses nuances, pas ses rougeurs.
+  color = mix(color, [207, 163, 142], 0.3 * front);
   const tint = (rgb, amount) => (color = mix(color, rgb, clamp(amount)));
-  tint([219, 180, 156], 0.6 * bell(Math.hypot(side * 0.8, p[1] - 0.55), 0.42) * front); // front
-  tint([194, 147, 122], 0.5 * smooth(-p[1], 1.05, 1.5)); // cou
+  tint([176, 126, 104], 0.45 * smooth(-p[1], 1.0, 1.5)); // cou, dans l'ombre du menton
   tint(
-    [203, 122, 112],
-    0.27 * bell(Math.hypot(side - 0.46, (p[1] + 0.42) * 1.15, p[2] - 0.55), 0.3),
+    [214, 122, 112],
+    0.26 * bell(Math.hypot(side - 0.46, (p[1] + 0.4) * 1.15, p[2] - 0.55), 0.26),
   ); // joues
-  tint([196, 128, 112], 0.32 * bell(Math.hypot(...sub(p, nose)), 0.17)); // bout du nez
+  tint([194, 124, 108], 0.12 * bell(Math.hypot(...sub(p, nose)), 0.13)); // bout du nez
+  // Sous les sourcils et au coin externe de l'œil, la photo garde du fard et des cils.
+  const socket = Math.hypot((side - Math.abs(eye[0]) - 0.03) / 0.3, (p[1] - eye[1] - 0.05) / 0.17);
+  tint([200, 154, 132], 0.97 * (1 - smooth(socket, 0.75, 1.3)) * front);
+  // L'arcade fait déjà de l'ombre : la peau y est un peu plus claire, comme avec un anticerne.
   tint(
-    [194, 126, 110],
-    0.35 * smooth(side, 0.72, 0.84) * smooth(0.5 - Math.abs(p[1] + 0.2), 0, 0.2),
-  ); // oreilles
-  tint([188, 134, 114], 0.3 * bell(Math.hypot(side, p[1] - mouth[1] + 0.33), 0.16) * front); // menton
-  const lid = Math.hypot((p[0] - eye[0]) * 0.8, p[1] - eye[1] - 0.09);
-  tint([182, 128, 114], 0.2 * bell(lid, 0.075) * smooth(p[1], eye[1] - 0.01, eye[1] + 0.05)); // paupières
-  // Rougeurs, taches de rousseur légères et grains de beauté : une peau nue n'est jamais unie.
+    [242, 206, 188],
+    0.85 * front * bell(Math.hypot((side - Math.abs(eye[0])) / 0.24, (p[1] - eye[1] - 0.125) / 0.075), 0.85),
+  );
+  tint(
+    [226, 180, 158],
+    0.6 * front * bell(Math.hypot((side - Math.abs(eye[0]) + 0.03) / 0.2, (p[1] - eye[1] + 0.13) / 0.07), 0.8),
+  );
+  // L'arête du nez aussi est étirée dans la photo.
+  tint([200, 154, 130], 0.75 * front * bell(Math.hypot(side - 0.12, (p[1] + 0.2) * 0.7), 0.11));
+  tint([186, 136, 116], 0.9 * front * bell(Math.hypot(side - Math.abs(eye[0]) - 0.25, (p[1] - eye[1]) * 0.8), 0.075));
   const flush = noise(add(p, [3, 5, 8]), 5) - 0.5;
-  tint(flush > 0 ? [205, 134, 120] : [216, 182, 152], Math.abs(flush) * 0.42 * front);
+  tint(flush > 0 ? [198, 126, 112] : [212, 176, 146], Math.abs(flush) * 0.2 * front);
   const freckle =
     smooth(0.2 - pores(add(p, [2, 0, 6]), 17), 0, 0.1) *
     smooth(noise(add(p, [9, 2, 2]), 7), 0.45, 0.75);
   tint(
-    [158, 104, 80],
-    freckle * 0.34 * front * bell(Math.hypot(side * 0.7 - 0.14, p[1] + 0.2), 0.34),
+    [150, 98, 76],
+    freckle * 0.12 * front * bell(Math.hypot(side * 0.7 - 0.14, p[1] + 0.2), 0.34),
   );
   for (const [x, y, size] of MOLES)
     tint(
       [112, 72, 58],
-      0.7 * front * (1 - smooth(Math.hypot(p[0] - x, p[1] - y), size, size * 1.9)),
+      0.6 * front * (1 - smooth(Math.hypot(p[0] - x, p[1] - y), size, size * 1.9)),
     );
-  tint([184, 132, 120], 0.3 * bell(Math.hypot((p[0] - eye[0]) * 0.7, p[1] - eye[1] + 0.15), 0.07)); // cernes
-  color = color.map(
-    (x, k) => x * (1 + large * 0.05 + medium * [0.03, 0.06, 0.06][k] + fine * 0.035),
-  );
-  color = color.map((x) => x * (1 - pore * 0.05 * front));
+  color = color.map((x, k) => x * (1 + medium * [0.02, 0.035, 0.035][k] + fine * 0.03));
+  color = color.map((x) => x * (1 - pore * 0.045 * front));
   let wet = 0;
 
   if (Math.hypot(...sub(p, eye)) < 0.4) {
+    // La photo a gardé les cils et l'iris de la personne : la paupière redevient nue.
+    const lid = Math.min(distanceTo(upperLid, p), distanceTo(lowerLid, p));
+    tint([200, 148, 128], 0.92 * (1 - smooth(lid, 0.02, 0.075)));
     // Trait fin au ras des cils, qui s'efface vers le nez ; coin interne et bord humide rosés.
     const inward = (Math.abs(eye[0]) - side) / 0.2;
     tint(
-      [58, 36, 31],
-      0.85 *
-        (1 - smooth(distanceTo(upperLid, add(p, [0, 0.005, 0])), 0.007, 0.02)) *
-        (1 - smooth(inward, 0.45, 0.95)),
+      [52, 34, 29],
+      0.9 *
+        (1 - smooth(distanceTo(upperLid, add(p, [0, 0.004, 0])), 0.008, 0.026)) *
+        (1 - smooth(inward, 0.5, 1)),
     );
+    // Pli de la paupière mobile, légèrement plus foncé.
+    const fold = distanceTo(upperLid, add(p, [0, -0.05, 0.015]));
+    tint([134, 84, 70], 0.55 * bell(fold, 0.013) * smooth(p[1], eye[1], eye[1] + 0.05));
     wet = 1 - smooth(distanceTo(lowerLid, p), 0.006, 0.02);
-    tint([196, 124, 114], 0.6 * wet);
+    tint([200, 134, 122], 0.6 * wet);
     const corner = bell(Math.hypot(side - innerCorner[0], p[1] - innerCorner[1]), 0.02);
     tint([196, 122, 112], 0.7 * corner);
     wet = Math.max(wet, corner);
-    // Ombre douce sous les poils du sourcil.
-    const t = (side - Math.abs(eye[0]) + 0.17) / 0.405;
-    const middle = eye[1] + browArch(t);
-    const inBrow = smooth(t, -0.04, 0.2) * (1 - smooth(t, 0.8, 1.05));
-    tint([128, 88, 72], 0.5 * inBrow * bell(p[1] - middle, lerp(0.034, 0.012, clamp(t))));
   }
 
   const roots = noise([p[0] * 50, p[1] * 14, p[2] * 14], 1);
-  tint([74, 50, 44], scalp(p) * (0.82 + roots * 0.18));
+  tint([62, 47, 41], scalp(p) * (0.72 + roots * 0.28));
 
-  const inside = 1 - smooth(lip + (noise(p, 30) - 0.5) * 0.5, 5.9, 7.7);
+  const inside = 1 - smooth(lip + (noise(p, 30) - 0.5) * 0.5, 5.7, 7.9);
   const wrinkle = noise([p[0] * 60, p[1] * 5, 0], 1) - 0.5;
-  const lipColor = mix([184, 106, 102], [126, 60, 60], 1 - smooth(lip, 1.5, 4.8)).map(
+  const lipColor = mix([192, 108, 102], [134, 62, 60], 1 - smooth(lip, 1.5, 4.6)).map(
     (x) => x * (1 + wrinkle * 0.16 + medium * 0.14),
   );
-  tint(lipColor, inside * 0.82);
+  tint(lipColor, inside * 0.72);
 
   const shine = bell(Math.hypot(side * 1.3, p[1] - 0.5), 0.4) * 0.09 + bell(side, 0.08) * 0.07;
-  let rough = 0.52 - shine * front + (fine + medium) * 0.08 + pore * 0.06;
-  rough = lerp(rough, 0.32 + wrinkle * 0.14, inside);
+  let rough = 0.54 - shine * front + (fine + medium) * 0.08 + pore * 0.06 - detail * 0.6;
+  rough = lerp(rough, 0.34 + wrinkle * 0.14, inside);
   rough = lerp(rough, 0.12, wet);
-  let height = 0.62 + fine * 0.08 - pore * 0.12 * front;
+  let height = 0.6 + fine * 0.07 - pore * 0.11 * front + clamp(detail * 2.4, -0.25, 0.25) * front;
   height = lerp(height, 0.6 + wrinkle * 0.4, inside);
   return { color, rough: clamp(rough), height: clamp(height) };
 }
@@ -724,47 +729,55 @@ function skin({ p, lip }) {
 const albedo = Buffer.alloc(SIZE * SIZE * 3);
 const surface = Buffer.alloc(SIZE * SIZE * 3);
 const depth = new Float32Array(SIZE * SIZE).fill(-1);
-const texel = new Array(SIZE * SIZE);
+/** Par pixel : position (3), distance aux lèvres, place dans la photo (2). */
+const TEXEL = 6;
+const texel = new Float32Array(SIZE * SIZE * TEXEL);
+const corner = (v, [u, w]) => [...v.p, v.lip, u, w];
 for (const q of quads)
   for (const t of [
-    [q[0], q[1], q[2]],
-    [q[0], q[2], q[3]],
+    [0, 1, 2],
+    [0, 2, 3],
   ]) {
-    const [a, b, c] = t.map((v) => points[v]);
+    const [a, b, c] = t.map((k) => points[q[k]]);
+    const [ka, kb, kc] = t.map((k) => corner(points[q[k]], q.photo[k]));
     const [ax, ay, bx, by, cx, cy] = [a, b, c].flatMap((v) => [v.u * SIZE, (1 - v.v) * SIZE]);
     const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
     if (Math.abs(area) < 1e-9) continue;
-    for (
-      let y = Math.max(0, Math.floor(Math.min(ay, by, cy) - 0.5));
-      y <= Math.min(SIZE - 1, Math.max(ay, by, cy) + 0.5);
-      y++
-    )
-      for (let x = Math.floor(Math.min(ax, bx, cx) - 0.5); x <= Math.max(ax, bx, cx) + 0.5; x++) {
+    const bottom = Math.min(SIZE - 1, Math.max(ay, by, cy) + 0.5);
+    const right = Math.max(ax, bx, cx) + 0.5;
+    for (let y = Math.max(0, Math.floor(Math.min(ay, by, cy) - 0.5)); y <= bottom; y++)
+      for (let x = Math.floor(Math.min(ax, bx, cx) - 0.5); x <= right; x++) {
         const [px, py] = [x + 0.5, y + 0.5];
         const wb = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / area;
         const wc = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / area;
         const wa = 1 - wb - wc;
         if (wa < -0.02 || wb < -0.02 || wc < -0.02) continue;
-        const blendOf = (k) => a[k].map((s, i) => s * wa + b[k][i] * wb + c[k][i] * wc);
-        const p = blendOf("p");
-        const radius = Math.hypot(p[0], p[2] - AXIS_Z);
+        const at = (k) => ka[k] * wa + kb[k] * wb + kc[k] * wc;
+        const radius = Math.hypot(at(0), at(2) - AXIS_Z);
         const id = y * SIZE + (((x % SIZE) + SIZE) % SIZE);
         // Là où la surface se replie (oreille, narine), on garde la couche visible.
         if (radius <= depth[id]) continue;
         depth[id] = radius;
-        texel[id] = {
-          p,
-          n: blendOf("n"),
-          lip: a.lip * wa + b.lip * wb + c.lip * wc,
-        };
+        for (let k = 0; k < TEXEL; k++) texel[id * TEXEL + k] = at(k);
       }
   }
+texel.set([0, 1.07, 0, 12, 0.9, 0.6]);
 for (let id = 0; id < SIZE * SIZE; id++) {
   // Un texel vide reprend le voisin du dessus, déjà rempli.
-  const t = (texel[id] ??= texel[id - SIZE] ??
-    texel[id - 1] ?? { p: [0, 1.07, 0], n: [0, 1, 0], lip: 12 });
-  const { color, rough, height } = skin(t);
-  color.forEach((x, k) => (albedo[id * 3 + k] = clamp(x, 0, 255)));
+  if (depth[id] < 0 && id) {
+    const from = (id < SIZE ? id - 1 : id - SIZE) * TEXEL;
+    texel.copyWithin(id * TEXEL, from, from + TEXEL);
+  }
+  const [x, y, z, lip, u, v] = texel.subarray(id * TEXEL, (id + 1) * TEXEL);
+  // Hors du visage, un pixel sur quatre suffit : les autres reprennent leur voisin.
+  const twin = id - (id % 2) - ((Math.floor(id / SIZE) % 2) * SIZE);
+  if (z < 0.05 && twin !== id) {
+    albedo.copyWithin(id * 3, twin * 3, twin * 3 + 3);
+    surface.copyWithin(id * 3, twin * 3, twin * 3 + 3);
+    continue;
+  }
+  const { color, rough, height } = skin({ p: [x, y, z], lip, photo: [u, v] });
+  color.forEach((c, k) => (albedo[id * 3 + k] = clamp(c, 0, 255)));
   surface[id * 3] = height * 255;
   surface[id * 3 + 1] = rough * 255;
 }
@@ -775,18 +788,18 @@ const eyeMap = Buffer.alloc(EYE * EYE * 3);
 for (let y = 0; y < EYE; y++)
   for (let x = 0; x < EYE; x++) {
     const [dx, dy] = [(x + 0.5) / EYE - 0.5, 0.5 - (y + 0.5) / EYE];
-    const r = Math.hypot(dx, dy) * 2;
+    const r = Math.hypot(dx, dy) * 2.22; // Iris un peu plus petit que nature : le regard est plus calme.
     const a = Math.atan2(dy, dx);
     const vein = noise([Math.cos(a) * 9, Math.sin(a) * 9, r * 3], 1.6);
     const thread = 1 - Math.abs(noise([Math.cos(a) * 7, Math.sin(a) * 7, r * 5], 1.9) - 0.5) * 2;
-    let c = mix([226, 217, 211], [205, 150, 140], smooth(r, 0.52, 0.95) * (0.3 + vein * 0.5));
+    let c = mix([216, 208, 203], [200, 150, 141], smooth(r, 0.52, 0.95) * (0.3 + vein * 0.5));
     c = mix(c, [190, 96, 88], smooth(thread, 0.93, 1) * smooth(r, 0.56, 0.75) * 0.5);
     // Fibres claires et sombres qui rayonnent, collerette dorée près de la pupille, bord foncé et flou.
     const fine = noise([Math.cos(a) * 46, Math.sin(a) * 46, r * 3], 1.5);
     const broad = noise([Math.cos(a) * 11, Math.sin(a) * 11, r * 7], 1.5);
     const fibre = clamp(fine * 0.75 + broad * 0.6 - 0.18);
-    let iris = mix([48, 29, 20], [112, 76, 48], fibre);
-    iris = mix(iris, [134, 92, 54], bell(r - 0.235 - broad * 0.03, 0.045) * 0.55);
+    let iris = mix([44, 30, 22], [104, 75, 53], fibre);
+    iris = mix(iris, [126, 91, 60], bell(r - 0.235 - broad * 0.03, 0.045) * 0.5);
     // La lumière entre par le haut et éclaire le bas de l'iris.
     iris = iris.map((v) => v * lerp(0.72, 1.42, smooth(-dy, -0.16, 0.2)));
     iris = mix(iris, [30, 18, 15], smooth(r, 0.385, 0.47) * 0.85);
@@ -795,41 +808,68 @@ for (let y = 0; y < EYE; y++)
     c.forEach((v, k) => (eyeMap[(y * EYE + x) * 3 + k] = clamp(v, 0, 255)));
   }
 
-const webp = (data, size, quality) =>
-  sharp(data, { raw: { width: size, height: size, channels: 3 } })
-    .webp({ quality })
-    .toBuffer();
-const images = await Promise.all([
-  webp(albedo, SIZE, 86),
-  webp(surface, SIZE, 74),
-  webp(eyeMap, EYE, 88),
-]);
 
-// ---------------------------------------------------------------- cils et sourcils, poil par poil
+// ---------------------------------------------------------------- sourcils peints et cils
 
-const hairs = { points: [], faces: [] };
-/** Ruban effilé le long de quelques points ; `move` est son déplacement pendant un clignement. */
-function hair(path, move, width, color) {
-  const start = hairs.points.length;
-  path.forEach((p, k) => {
-    const t = k / (path.length - 1);
-    const along = unit(sub(path[Math.min(k + 1, path.length - 1)], path[Math.max(k - 1, 0)]));
-    const across = unit(cross(along, [0, 0, 1]));
-    const w = width * (1 - t ** 1.6) * lerp(0.45, 1, smooth(t, 0, 0.3)) * 0.5;
-    for (const s of [-1, 1])
-      hairs.points.push({
-        p: add(p, across, s * w),
-        b: move[k],
-        n: unit(add([0, 0, 1], across, s * 0.6)),
-        color,
-      });
+const rnd = random(11);
+/** Poil effilé, en SVG : large à la racine, pointu au bout. */
+function stroke(path, width, color, opacity) {
+  const sides = path.map(([x, y], k) => {
+    const [a, b] = [path[Math.max(k - 1, 0)], path[Math.min(k + 1, path.length - 1)]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const w = (width / 2) * (1 - (k / (path.length - 1)) ** 1.5);
+    return [
+      [x - ((b[1] - a[1]) / l) * w, y + ((b[0] - a[0]) / l) * w],
+      [x + ((b[1] - a[1]) / l) * w, y - ((b[0] - a[0]) / l) * w],
+    ];
   });
-  for (let k = 0; k < path.length - 1; k++) {
-    const i = start + k * 2;
-    hairs.faces.push([i, i + 1, i + 2], [i + 1, i + 3, i + 2]);
+  const outline = [...sides.map((s) => s[0]), ...sides.map((s) => s[1]).reverse()];
+  const d = outline.map((q) => q.map((x) => x.toFixed(2)).join(" ")).join("L");
+  return `<path d="M${d}Z" fill="rgb(${color.map(Math.round)})" fill-opacity="${opacity.toFixed(2)}"/>`;
+}
+const drawing = (width, height, shapes) =>
+  sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes.join("")}</svg>`,
+    ),
+  ).ensureAlpha();
+
+/** Place d'un point du visage dans la texture de peau, en pixels. */
+const toTexture = ([x, y, z]) => [
+  wrapU(Math.atan2(x, z - AXIS_Z)) * SIZE,
+  (1 - wrapV(y)) * SIZE,
+];
+const brows = [];
+for (const side of [1, -1]) {
+  const eye = side > 0 ? leftEye.center : rightEye.center;
+  for (let i = 0; i < 620; i++) {
+    const t = rnd() ** 0.92; // 0 : près du nez, 1 : queue du sourcil
+    const thick = lerp(0.06, 0.012, smooth(t, 0.4, 1)) * smooth(t, -0.14, 0.14);
+    const band = (rnd() - 0.5) * 2;
+    const x = eye[0] + side * lerp(-0.17, 0.235, t);
+    const y = eye[1] + browArch(t) + band * thick * 0.5;
+    const angle = lerp(1.12, -0.3, smooth(t, -0.02, 0.42)) - band * 0.42 + (rnd() - 0.5) * 0.3;
+    const length = lerp(0.04, 0.062, Math.sin(Math.PI * t)) * (0.7 + rnd() * 0.5);
+    const path = [0, 1, 2, 3].map((k) => {
+      const l = (k / 3) * length;
+      const q = [x + side * Math.cos(angle) * l, y + Math.sin(angle) * l - 1.4 * l * l, 2];
+      return toTexture([q[0], q[1], 2 - castRay(q, [0, 0, -1], 3)]);
+    });
+    const dark = mix([46, 31, 24], [88, 64, 50], rnd());
+    const opacity = lerp(0.26, 0.72, smooth(t, 0, 0.3)) * (0.7 + rnd() * 0.3);
+    brows.push(stroke(path, (SIZE / 2048) * lerp(2.1, 3.1, rnd()), dark, opacity));
   }
 }
-const rnd = random(11);
+const painted = await drawing(SIZE, SIZE, brows).raw().toBuffer();
+for (let id = 0; id < SIZE * SIZE; id++) {
+  const alpha = painted[id * 4 + 3] / 255;
+  if (!alpha) continue;
+  for (let k = 0; k < 3; k++)
+    albedo[id * 3 + k] = lerp(albedo[id * 3 + k], painted[id * 4 + k], alpha);
+  surface[id * 3] = clamp(surface[id * 3] + alpha * 26, 0, 255);
+  surface[id * 3 + 1] = lerp(surface[id * 3 + 1], 225, alpha); // Un sourcil ne brille pas comme la peau.
+}
+
 /** Bord libre de la paupière : on descend (ou monte) jusqu'à ce que la peau s'arrête. */
 function lidEdge([x, y, z], step) {
   let edge;
@@ -841,65 +881,96 @@ function lidEdge([x, y, z], step) {
   }
   return [x, y, z]; // Coin de l'œil : la peau continue, le cil garde sa place.
 }
-for (const { grid, count, upper } of lashes) {
+/** Frange de cils : une bande courbe et transparente, sur laquelle les cils sont dessinés. */
+const LASH = { width: 1024, upper: 200, lower: 120 };
+const hairs = { points: [], faces: [] };
+for (const { grid, upper } of lashes) {
+  const [columns, rows] = [28, 6];
   const reach = [0];
   for (let k = 1; k < grid.length; k++)
     reach.push(reach[k - 1] + Math.hypot(...sub(place[grid[k][0]], place[grid[k - 1][0]])));
-  for (let i = 0; i < count; i++) {
-    const along = clamp((i + (rnd() - 0.5) * 0.9) / (count - 1), 0.03, 0.97) * reach.at(-1);
+  const eye = place[grid[0][0]][0] > 0 ? leftEye.center : rightEye.center;
+  const sign = Math.sign(eye[0]);
+  let line = Array.from({ length: columns + 1 }, (_, i) => {
+    const along = lerp(0.02, 0.98, i / columns) * reach.at(-1);
     const k = Math.min(
       reach.findLastIndex((x) => x <= along),
       grid.length - 2,
     );
-    const at = k + (along - reach[k]) / (reach[k + 1] - reach[k]);
-    const sample = (of, r) => mix(of(grid[k][r]), of(grid[k + 1][r]), at - k);
-    const rim = sample((v) => place[v], 0);
-    const root = upper ? lidEdge(rim, -0.002) : rim;
-    // Les cils s'ouvrent en éventail, plus longs vers la tempe, et se regroupent par petites touffes.
-    const eye = root[0] > 0 ? leftEye.center : rightEye.center;
-    const outer = (Math.sign(root[0]) * (root[0] - eye[0])) / 0.2; // -1 côté nez, 1 côté tempe
-    const length =
-      (upper ? lerp(0.05, 0.086, smooth(outer, -0.9, 0.8)) : 0.032) * (0.72 + rnd() * 0.4);
-    const clump = Math.sin(i * 1.45) * 0.16 + (rnd() - 0.5) * 0.2;
-    const fan = Math.sign(root[0]) * (outer * 0.75 + 0.12) + clump;
-    const path = [];
-    const move = [];
-    for (let k = 0; k < 6; k++) {
-      const t = k / 5;
-      const lift = upper ? -0.12 * t + 0.95 * t * t : -0.5 * t - 0.12 * t * t;
-      path.push(add(root, [fan * t * 0.8, lift, 0.95 * t - 0.32 * t * t], length));
-      move.push(sample(blinkOf, 0));
+    const t = (along - reach[k]) / (reach[k + 1] - reach[k]);
+    const rim = mix(place[grid[k][0]], place[grid[k + 1][0]], t);
+    return {
+      root: upper ? lidEdge(rim, -0.002) : rim,
+      move: mix(blinkOf(grid[k][0]), blinkOf(grid[k + 1][0]), t),
+    };
+  });
+  for (let pass = 0; pass < 3; pass++)
+    line = line.map(({ root, move }, i) => ({
+      root: mix(root, mix((line[i - 1] ?? line[i]).root, (line[i + 1] ?? line[i]).root, 0.5), 0.5),
+      move,
+    }));
+  if ((line[0].root[0] - line.at(-1).root[0]) * sign > 0) line.reverse(); // Du nez vers la tempe.
+  const start = hairs.points.length;
+  line.forEach(({ root, move }, i) => {
+    const outer = clamp((sign * (root[0] - eye[0])) / 0.2, -1, 1);
+    const away = unit([(root[0] - eye[0]) * 0.7, 0, 1]);
+    const length = upper ? lerp(0.075, 0.14, smooth(outer, -0.9, 0.8)) : 0.045;
+    for (let r = 0; r < rows; r++) {
+      const t = r / (rows - 1);
+      const shape = (forward, lift) =>
+        add(
+          add([sign * outer * 0.3 * t * length, 0, 0], away, forward * length),
+          [0, 1, 0],
+          lift * length,
+        );
+      const open = upper
+        ? shape(0.95 * t - 0.4 * t * t, -0.2 * t + 0.82 * t * t)
+        : shape(0.55 * t, -0.62 * t);
+      const closed = upper ? shape(0.8 * t, -0.55 * t + 0.18 * t * t) : open;
+      hairs.points.push({
+        p: add(root, open),
+        b: add(move, sub(closed, open)),
+        n: unit([away[0], 0.5, away[2]]),
+        u: i / columns,
+        v: (upper ? LASH.upper * t : -LASH.lower * t) / (LASH.upper + LASH.lower) + LASH.lower / (LASH.upper + LASH.lower),
+      });
+      if (i && r) {
+        const k = start + i * rows + r;
+        hairs.faces.push([k, k - 1, k - rows], [k - 1, k - rows - 1, k - rows]);
+      }
     }
-    // Paupière fermée, les cils se couchent vers le bas.
-    if (upper) move.forEach((m, k) => (move[k] = add(m, [0, -1, 0], length * (k / 5) ** 2 * 1.1)));
-    hair(path, move, upper ? 0.0056 : 0.0028, [30, 21, 19]);
-  }
+  });
 }
-for (const side of [1, -1]) {
-  const eye = side > 0 ? leftEye.center : rightEye.center;
-  for (let i = 0; i < 330; i++) {
-    const t = rnd() ** 0.9; // 0 : près du nez, 1 : queue du sourcil
-    const thick = lerp(0.05, 0.011, smooth(t, 0.35, 1)) * smooth(t, -0.12, 0.12);
-    const band = (rnd() - 0.5) * 2;
-    const x = eye[0] + side * lerp(-0.17, 0.235, t);
-    const y = eye[1] + browArch(t) + band * thick * 0.5;
-    const angle = lerp(1.25, -0.28, smooth(t, 0, 0.42)) - band * 0.3 + (rnd() - 0.5) * 0.25;
-    const length = lerp(0.05, 0.075, Math.sin(Math.PI * t)) * (0.75 + rnd() * 0.5);
-    const path = [];
-    for (let k = 0; k < 4; k++) {
-      const s = (k / 3) * length;
-      const q = [x + side * Math.cos(angle) * s, y + Math.sin(angle) * s - 0.1 * s * s, 2];
-      const hit = castRay(q, [0, 0, -1], 3);
-      path.push([q[0], q[1], 2 - hit + 0.004 + 0.006 * Math.sin((k / 3) * Math.PI)]);
-    }
-    hair(
-      path,
-      path.map(() => [0, 0, 0]),
-      0.0034,
-      mix([54, 38, 32], [92, 69, 58], rnd()),
-    );
+const fringe = [];
+for (const [count, height, down] of [
+  [250, LASH.upper, 0],
+  [80, LASH.lower, 1],
+])
+  for (let i = 0; i < count; i++) {
+    const t = (i + (rnd() - 0.5) * 0.8) / count;
+    const x = lerp(14, LASH.width - 30, t);
+    // Les pointes se rejoignent par petites touffes, et s'ouvrent vers la tempe.
+    const tuft = (Math.floor(t * 21) + 0.5) / 21;
+    const fan = lerp(-26, 46, t) * (down ? 0.5 : 1);
+    const tip = lerp(x, lerp(14, LASH.width - 30, tuft), 0.42) + fan + (rnd() - 0.5) * 18;
+    const length = height * (0.45 + rnd() * 0.5) * lerp(0.7, 1, smooth(t, 0, 0.25));
+    const path = [0, 1, 2, 3, 4].map((k) => {
+      const s = k / 4;
+      return [lerp(x, tip, s ** 1.4), LASH.upper + (down ? 1 : -1) * length * s];
+    });
+    fringe.push(stroke(path, down ? 4 : 6, [24, 17, 15], down ? 0.7 : 0.9));
   }
-}
+
+const webp = (data, size, quality) =>
+  sharp(data, { raw: { width: size, height: size, channels: 3 } }).webp({ quality });
+const images = await Promise.all(
+  [
+    webp(albedo, SIZE, 84),
+    webp(surface, SIZE, 74).resize(SIZE / 2),
+    webp(eyeMap, EYE, 88),
+    drawing(LASH.width, LASH.upper + LASH.lower, fringe).webp({ quality: 80 }),
+  ].map((image) => image.toBuffer()),
+);
 
 // ---------------------------------------------------------------- yeux
 
@@ -959,7 +1030,8 @@ const json = {
     {
       name: "hairs",
       doubleSided: true,
-      pbrMetallicRoughness: { metallicFactor: 0 },
+      alphaMode: "BLEND",
+      pbrMetallicRoughness: { baseColorTexture: { index: 3 }, metallicFactor: 0 },
     },
     {
       name: "eye",
@@ -1083,7 +1155,10 @@ const shade = new Uint8Array(points.length * 4);
 points.forEach((v, i) => {
   // Dans les creux, la lumière qui traverse la peau reste un peu rouge.
   const open = smooth(v.ao, 0.02, 0.86);
-  [open ** 0.72, open, open ** 1.06].forEach((x, k) => (shade[i * 4 + k] = lerp(0.12, 1, x) * 255));
+  // La lumière rebondit d'une joue à l'autre, et la photo contient déjà une part de ces ombres.
+  [open ** 0.42, open ** 0.6, open ** 0.66].forEach(
+    (x, k) => (shade[i * 4 + k] = lerp(0.12, 1, x) * 255),
+  );
   shade[i * 4 + 3] = 255;
 });
 mesh(
@@ -1116,7 +1191,7 @@ mesh(
       5120,
       127,
     ),
-    COLOR_0: colors(hairs.points.map((v) => v.color)),
+    TEXCOORD_0: texcoord(hairs.points),
   },
   hairs.faces,
   1,
@@ -1177,7 +1252,7 @@ header.write("JSON", 16);
 const binary = Buffer.alloc(8);
 binary.writeUInt32LE(size, 0);
 binary.write("BIN\0", 4);
-writeFileSync("public/mannequin.glb", Buffer.concat([header, text, binary, ...chunks]));
+writeFileSync(output, Buffer.concat([header, text, binary, ...chunks]));
 
 console.log({
   points: points.length,

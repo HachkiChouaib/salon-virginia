@@ -1,9 +1,9 @@
 import { useFrame } from "@react-three/fiber";
 import { use, useMemo, useRef, useState } from "react";
-import type { Group } from "three";
+import { type Group, MathUtils, type PerspectiveCamera } from "three";
 import { createHairMaterial, createSway } from "@/lib/three/hairMaterial";
 import { loadModel } from "@/lib/three/model";
-import { stageMix, stageWeight, type StageRef } from "./stage";
+import { stageMix, stageWeight, type StageRef } from "../journey/stage";
 
 /** Du mat de la coupe au brillant du soin protéiné. */
 const SHINE = [0.7, 0.9, 0.95, 1.25, 1.35];
@@ -20,7 +20,7 @@ export function Hair({ stage }: { stage: StageRef }) {
   );
   const [sway] = useState(createSway);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera, size, viewport }, delta) => {
     if (!group.current) return;
     // Les mèches réagissent à la vitesse de rotation de la tête, leur parent.
     const angle = group.current.parent!.rotation.y;
@@ -35,6 +35,9 @@ export function Hair({ stage }: { stage: StageRef }) {
       swing: [middle * loose, tips * loose],
       loose,
       shine: stageMix(stage.current, SHINE),
+      pixel:
+        Math.tan(MathUtils.degToRad((camera as PerspectiveCamera).fov / 2)) /
+        (size.height * viewport.dpr),
     });
   });
 

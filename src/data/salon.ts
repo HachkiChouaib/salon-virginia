@@ -15,16 +15,30 @@ export const salon = {
 export const navigation = ["services", "partenaires", "localisation", "contact"] as const;
 
 /**
- * Étapes de la section 3D : `item` désigne le service dans la première liste (Coiffure & Cheveux).
- * L'ordre suit celui des coiffures dans lib/three/hair.ts.
+ * Étapes des sections 3D : `item` désigne le service dans la liste de même nom (src/i18n),
+ * `still` l'image montrée quand la 3D n'est pas possible.
  */
-export const hairSteps = [
-  { item: 1, still: "/coiffures/coupe-femme.webp" },
-  { item: 0, still: "/coiffures/brushing.webp" },
-  { item: 2, still: "/coiffures/coloration.webp" },
-  { item: 3, still: "/coiffures/lissage.webp" },
-  { item: 4, still: "/coiffures/proteine-capillaire.webp" },
-];
+export const journeys = {
+  /** Même ordre que les coiffures dans lib/three/hair.ts. */
+  hair: [
+    { item: 1, still: "/cheveux/coupe-femme.webp" },
+    { item: 0, still: "/cheveux/brushing.webp" },
+    { item: 2, still: "/cheveux/coloration.webp" },
+    { item: 3, still: "/cheveux/lissage.webp" },
+    { item: 4, still: "/cheveux/proteine-capillaire.webp" },
+  ],
+  face: [
+    { item: 0, still: "/soins/nettoyage-de-peau.webp" },
+    { item: 1, still: "/soins/soins-hydratants.webp" },
+    { item: 2, still: "/soins/masques-visage.webp" },
+  ],
+  /** La pédicure reste dans la liste des services : une main ne peut pas la montrer. */
+  nails: [
+    { item: 0, still: "/ongles/manucure.webp" },
+    { item: 2, still: "/ongles/pose-vernis.webp" },
+    { item: 3, still: "/ongles/vernis-permanent.webp" },
+  ],
+};
 
 export const partners = [
   { name: "Schwarzkopf", logo: "/schwarzkopf-logo.jpg" },

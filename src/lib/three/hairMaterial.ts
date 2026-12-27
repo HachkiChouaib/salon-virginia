@@ -1,5 +1,6 @@
 import {
   Color,
+  CustomBlending,
   DataTexture,
   DataUtils,
   DoubleSide,
@@ -7,6 +8,7 @@ import {
   LinearFilter,
   MeshDepthMaterial,
   MeshStandardMaterial,
+  OneFactor,
   RGBAFormat,
   Vector4,
   type WebGLProgramParametersWithUniforms,
@@ -56,6 +58,7 @@ const grow = /* glsl */ `
   uniform vec2 uSwing;
   uniform float uLoose;
   uniform float uWidth;
+  uniform float uPixel;
 
   float chance(float seed, float k) { return fract(seed * k); }
 
@@ -80,7 +83,7 @@ const grow = /* glsl */ `
     float size = 1.0 - cut.x * trait.y * (0.35 + 0.65 * trait.w) - cut.y * stray * stray
       - cut.y * 0.7 * abs(root.x - root.y) * ${float(LOCKS)};
     float end = ${float(SCALP)} + ${float(1 - SCALP)} * size;
-    return mix(trait.x, isDown() ? trait.x + 0.05 + 0.13 * stray : end, s);
+    return mix(trait.x, isDown() ? trait.x + 0.1 + 0.2 * stray : end, s);
   }
 
   vec3 outwardOf(vec3 p) { return normalize(p - vec3(0.0, min(p.y, 0.13), -0.08)); }
@@ -99,24 +102,27 @@ const grow = /* glsl */ `
     float loose = smoothstep(${float(SCALP * 0.8)}, 0.62, t);
     float curl = shape.z * smoothstep(0.02, 0.45, fall);
 
-    float rebel = isDown() ? 0.0 : smoothstep(0.955, 1.0, trait.z);
+    float rebel = isDown() ? 0.0 : smoothstep(0.97, 1.0, trait.z);
     float big = shape.y * mix(0.12, 1.0, loose) * (1.0 - rebel * 0.8);
     float small = mix(0.55, 0.75, loose) * smoothstep(0.0, 0.14, t - trait.x) * (1.0 - rebel);
-    if (isDown()) { big = 0.0; small = smoothstep(0.0, 0.16, t - trait.x); }
+    if (isDown()) { big = 0.0; small = smoothstep(0.0, 0.2, t - trait.x); }
     vec3 p = guide(style, mix(mix(root.x, root.z, small), root.y, big), t);
     vec3 outward = outwardOf(p);
     vec3 sideways = normalize(cross(vec3(0.0, 1.0, 0.0), outward) + 1e-5) * root.w;
 
     // Les cheveux sortent de la peau puis se posent sur les autres.
-    float raise = 1.0 - exp(-(t - trait.x) * 26.0);
+    float raise = 1.0 - exp(-(t - trait.x) * 15.0);
     float layer = mix(trait.y, 0.15 + 0.85 * trait.w, big * 0.75);
     float high = shape.x * layer * raise;
-    float turn = fall * shape.w * 6.2832 + trait.w * 6.2832 + (trait.z - 0.5) * mix(1.6, 0.5, shape.y);
+    // Les mèches voisines ondulent presque ensemble, comme après un brushing.
+    float turn = fall * shape.w * 6.2832 + trait.w * 2.4 + root.y * 3.0 + (trait.z - 0.5) * mix(1.6, 0.5, shape.y);
     vec2 wave = curl * vec2(sin(turn), cos(turn));
     // Petits défauts : chaque cheveu ondule un peu, quelques-uns s'échappent.
     float messy = (uCut[style].z * 0.013 + rebel * 0.018) * smoothstep(0.0, 0.3, t - trait.x);
     wave += messy * vec2(sin(t * 19.0 + trait.z * 80.0), cos(t * 14.0 + trait.z * 130.0));
-    return p + outward * (high + wave.x + rebel * 0.07 * chance(trait.z, 211.0) * raise) + sideways * wave.y;
+    // Vers les pointes, les cheveux se croisent un peu au lieu de rester alignés comme un peigne.
+    if (!isDown()) wave.y += (chance(trait.z, 149.3) - 0.5) * 0.09 * fall * fall;
+    return p + outward * (high + wave.x + rebel * 0.045 * chance(trait.z, 211.0) * raise) + sideways * wave.y;
   }
 
   /** Les mèches suivent la tête avec du retard, de plus en plus vers les pointes ; la cape les freine. */
@@ -152,6 +158,7 @@ const paint = /* glsl */ `
   varying vec3 vOutward;
   varying vec3 vTint;
   varying vec2 vStrand; // décalage du reflet, lumière qui arrive jusqu'ici
+  varying float vFade;
 
   void paintHair() {
     vTint = vec3(0.0);
@@ -164,14 +171,19 @@ const paint = /* glsl */ `
         ? mix(uRoot[i], uMiddle[i], smoothstep(0.05, 0.5, t))
         : mix(uMiddle[i], uTip[i], smoothstep(0.5, 0.95, t));
       // Les reflets éclaircissent des petites mèches entières, comme un balayage.
-      tint = mix(tint, uTip[i], step(tuft, uCut[i].w) * 0.45 * smoothstep(0.02, 0.4, t));
+      tint = mix(tint, uTip[i], smoothstep(uCut[i].w * 1.5, 0.0, mix(tuft, chance(trait.z, 91.3), 0.5)) * 0.55 * smoothstep(0.02, 0.4, t));
       vTint += uWeights[i] * tint;
       ends += uWeights[i] * smoothstep(0.3, 0.8, t);
     }
     float deep = mix(trait.y, 0.15 + 0.85 * trait.w, 0.45);
-    float light = isLining() ? 0.24 : isDown() ? 0.8 : mix(mix(0.3, 0.45, ends), 1.0, smoothstep(0.05, 0.75, deep));
-    vTint *= light * mix(0.72, 1.28, chance(trait.z, 17.7)) * mix(0.88, 1.12, tuft);
-    vStrand = vec2(0.45 * chance(trait.z, 33.1) + 0.35 * tuft + 0.2 * trait.w, light);
+    float light = isLining() ? 0.4 : isDown() ? 0.8 : mix(mix(0.3, 0.45, ends), 1.0, smoothstep(0.05, 0.75, deep));
+    vTint *= light * mix(0.62, 1.42, chance(trait.z, 17.7)) * mix(0.95, 1.05, tuft);
+    // Entre deux mèches, la lumière entre moins : le volume se lit.
+    if (!isLining() && !isDown()) {
+      float gap = abs(root.x - root.y) * ${float(LOCKS)};
+      vTint *= mix(1.0, 0.42, smoothstep(0.22, 0.62, gap) * smoothstep(0.12, 0.5, position.y) * (1.0 - 0.6 * trait.y));
+    }
+    vStrand = vec2(0.7 * chance(trait.z, 33.1) + 0.15 * tuft + 0.15 * trait.w, light * mix(0.45, 1.35, chance(trait.z, 47.9)));
   }`;
 
 /**
@@ -185,6 +197,7 @@ const shine = /* glsl */ `
   varying vec3 vOutward;
   varying vec3 vTint;
   varying vec2 vStrand;
+  varying float vFade;
   float glint(vec3 along, vec3 middle, float sharpness) {
     float c = dot(along, middle);
     return smoothstep(-1.0, 0.0, c) * pow(sqrt(max(1.0 - c * c, 0.0)), sharpness);
@@ -192,7 +205,7 @@ const shine = /* glsl */ `
   void RE_Direct_Hair(const in IncidentLight light, const in vec3 position, const in vec3 normal, const in vec3 viewDir, const in vec3 clearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflected) {
     vec3 along = normalize(vAlong);
     vec3 middle = normalize(light.direction + viewDir);
-    float shift = (vStrand.x - 0.5) * 0.34;
+    float shift = (vStrand.x - 0.5) * 0.5;
     float facing = dot(normal, light.direction);
     float lit = clamp(facing * 0.8 + 0.2, 0.0, 1.0);
     float first = glint(normalize(along + normal * (shift - 0.06)), middle, 90.0);
@@ -200,7 +213,7 @@ const shine = /* glsl */ `
     float through = pow(clamp(dot(viewDir, -light.direction), 0.0, 1.0), 3.0) * (1.0 - abs(dot(normal, viewDir)));
     vec3 tint = material.diffuseColor;
     reflected.directDiffuse += light.color * BRDF_Lambert(tint) * lit;
-    reflected.directSpecular += light.color * uShine * vStrand.y * clamp(facing + 0.35, 0.0, 1.0) * (vec3(0.075, 0.069, 0.064) * first + 0.36 * second * sqrt(tint) * tint);
+    reflected.directSpecular += light.color * uShine * vStrand.y * clamp(facing + 0.35, 0.0, 1.0) * (vec3(0.06, 0.056, 0.053) * first + 0.3 * second * sqrt(tint) * tint);
     reflected.directDiffuse += light.color * tint * through * 0.35;
   }
   #undef RE_Direct
@@ -216,7 +229,7 @@ const depth = /* glsl */ `
   float outside = smoothstep(-0.15, 0.55, dot(normal, toEye));
   float sky = dot(normalize(vAlong) + normal * (vStrand.x - 0.5) * 0.3, normalize(toEye + vec3(-0.2, 0.62, 0.3)));
   reflectedLight.indirectDiffuse *= mix(0.35, 1.0, outside);
-  reflectedLight.indirectSpecular = vec3(0.15, 0.118, 0.1) * exp2(-26.0 * sky * sky) * outside * uShine * vStrand.y
+  reflectedLight.indirectSpecular = vec3(0.072, 0.061, 0.054) * exp2(-11.0 * sky * sky) * outside * uShine * vStrand.y
     * (0.12 + 0.88 * sqrt(material.diffuseColor.r)) * mix(vec3(1.0), material.diffuseColor / max(material.diffuseColor.r, 0.01), 0.8);`;
 
 /** Le ruban fait toujours face à la caméra, et s'affine à la racine comme à la pointe. */
@@ -224,13 +237,26 @@ const thread = /* glsl */ `
   #include <project_vertex>
   vAlong = normalize(normalMatrix * hairDirection);
   vOutward = normalMatrix * objectNormal;
-  float thin = uWidth * mix(0.7, 1.25, chance(trait.z, 71.9)) * (isDown() ? 0.6 : 1.0)
-    * mix(0.65, 1.0, smoothstep(0.0, 0.15, position.y)) * (1.0 - 0.7 * smoothstep(0.75, 1.0, position.y));
-  mvPosition.xy += normalize(vec2(-vAlong.y, vAlong.x) + 1e-5) * position.x * thin;
+  float thin = uWidth * mix(0.7, 1.25, chance(trait.z, 71.9)) * (isDown() ? 0.5 : 1.0)
+    * mix(0.3, 1.0, smoothstep(0.0, 0.12, position.y)) * (1.0 - 0.7 * smoothstep(0.75, 1.0, position.y))
+    * (1.0 - 0.45 * smoothstep(0.97, 1.0, trait.z));
+  // Un cheveu plus fin qu'un pixel garde un pixel de large mais devient translucide.
+  float pixel = -mvPosition.z * uPixel;
+  if (isLining()) {
+    vFade = 1.0;
+  } else {
+    // Chaque pointe s'éclaircit à sa hauteur : ensemble, elles s'effilent sans ligne visible.
+    float taper = mix(0.62, 0.95, chance(trait.z, 133.7));
+    vFade = clamp(thin / pixel, 0.0, 1.0) * (1.0 - 0.75 * smoothstep(taper, 1.0, position.y));
+    vFade *= 1.0 - 0.6 * smoothstep(0.97, 0.99, trait.z); // Cheveux échappés, presque invisibles.
+  }
+  // À la lisière du front, chaque cheveu sort de la peau en fondu.
+  if (isDown()) vFade *= smoothstep(0.0, 0.3, position.y) * mix(0.3, 1.0, smoothstep(-0.075, -0.01, root.x));
+  mvPosition.xy += normalize(vec2(-vAlong.y, vAlong.x) + 1e-5) * position.x * max(thin, pixel);
   gl_Position = projectionMatrix * mvPosition;`;
 
 /** Sur un petit écran, moins de cheveux mais un peu plus larges : le rendu est le même. */
-const PHONE = { strands: 9000, width: 1.25 };
+const PHONE = { strands: 10000, width: 1.3 };
 
 type Hair = ReturnType<typeof createHair>;
 type Frame = {
@@ -242,6 +268,8 @@ type Frame = {
   swing: [number, number];
   loose: number;
   shine: number;
+  /** Taille d'un demi-pixel à une unité de la caméra. */
+  pixel: number;
 };
 
 export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
@@ -260,8 +288,9 @@ export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
     uSwing: { value: [0, 0] },
     uLoose: { value: 1 },
     uShine: { value: 1 },
+    uPixel: { value: 0.0002 },
     /** Demi-largeur d'un cheveu : environ un pixel à l'écran. */
-    uWidth: { value: 0.0036 * (phone ? PHONE.width : 1) },
+    uWidth: { value: 0.0031 * (phone ? PHONE.width : 1) },
   };
   strands.instanceCount = phone ? PHONE.strands : STRANDS;
   const plant = (shader: WebGLProgramParametersWithUniforms, pars: string) => {
@@ -269,7 +298,15 @@ export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
     shader.vertexShader = shader.vertexShader.replace("void main() {", `${pars}\nvoid main() {`);
   };
 
-  const material = new MeshStandardMaterial({ roughness: 0.5, side: DoubleSide });
+  const material = new MeshStandardMaterial({
+    roughness: 0.5,
+    side: DoubleSide,
+    // Bords fondus sans tri : la transparence agit deux fois (part du pixel couverte, puis mélange),
+    // d'où la racine carrée plus bas.
+    alphaToCoverage: true,
+    blending: CustomBlending,
+    blendSrcAlpha: OneFactor,
+  });
   material.onBeforeCompile = (shader) => {
     plant(shader, grow + paint);
     shader.vertexShader = shader.vertexShader
@@ -289,8 +326,13 @@ export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
       .replace("#include <project_vertex>", thread);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <lights_physical_pars_fragment>", shine)
+      // La lumière de la pièce, résumée en deux teintes : lire l'image du studio pour chaque cheveu coûte trop cher.
+      .replace(
+        "#include <lights_fragment_maps>",
+        "irradiance += mix(vec3(1.05, 0.82, 0.76), vec3(2.5, 2.3, 2.22), normal.y * 0.5 + 0.5) * 0.9;",
+      )
       .replace("#include <lights_fragment_end>", depth)
-      .replace("#include <map_fragment>", "diffuseColor.rgb = vTint;")
+      .replace("#include <map_fragment>", "diffuseColor = vec4(vTint, sqrt(vFade));")
       .replace("#include <normal_fragment_maps>", "normal = normalize(vOutward);");
   };
 
@@ -308,7 +350,8 @@ export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
   return {
     material,
     shadow,
-    animate({ time, delta, weights, swing, loose, shine }: Frame) {
+    animate({ time, delta, weights, swing, loose, shine, pixel }: Frame) {
+      uniforms.uPixel.value = pixel;
       uniforms.uTime.value = time;
       uniforms.uWeights.value = weights;
       uniforms.uSwing.value = swing;
@@ -316,7 +359,7 @@ export function createHairMaterial({ guides, strands }: Hair, phone: boolean) {
       uniforms.uShine.value = shine;
       // Un appareil trop lent (moins de 40 images par seconde) dessine moins de cheveux.
       slow = delta > 0.025 && delta < 0.2 ? slow + 1 : Math.max(slow - 1, 0);
-      if (slow > 40 && strands.instanceCount > 4000) {
+      if (slow > 120 && strands.instanceCount > 4000) {
         slow = 0;
         strands.instanceCount = Math.round(strands.instanceCount * 0.8);
         uniforms.uWidth.value *= 1.1;
